@@ -33,7 +33,9 @@ Hệ thống huấn luyện **Character LoRA siêu chân thực** phục vụ s�
         ),
         new_code_cell(
             f"""#@title 0.1 Cấu hình tham số nhân vật & kết nối Google Drive
+import importlib
 import os
+import shutil
 import sys
 import subprocess
 from pathlib import Path
@@ -47,25 +49,31 @@ DRIVE_WORKSPACE_ROOT = "/content/drive/MyDrive/CharacterLoRA/runs" #@param {{typ
 CAPTION_BACKEND = "florence2" #@param ["florence2", "blip", "auto", "heuristic"]
 REPO_URL = "{REPO_URL}" #@param {{type:"string"}}
 
-# Mount Google Drive (chỉ chạy trong Colab)
+# Mount Google Drive an toàn (tự dọn thư mục cục bộ lỗi nếu /content/drive chưa mount nhưng có file sót)
 if "google.colab" in sys.modules or Path("/content").exists():
-    try:
-        from google.colab import drive
-        drive.mount("/content/drive", force_remount=False)
-    except Exception as exc:
-        print(f"Lưu ý mount Drive: {{exc}}")
+    from google.colab import drive
+    mount_point = Path("/content/drive")
+    if not os.path.ismount(str(mount_point)):
+        if mount_point.exists() and any(mount_point.iterdir()):
+            shutil.rmtree(mount_point)
+        drive.mount(str(mount_point), force_remount=True)
+    assert (mount_point / "MyDrive").exists(), "Mount Google Drive thất bại — hãy cấp quyền Drive và chạy lại cell này."
 
 WORKSPACE_DIR = Path(DRIVE_WORKSPACE_ROOT) / f"{{CHARACTER_NAME}}_{{ARCHITECTURE}}"
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 
-# Clone hoặc cập nhật pipeline repo
+# Clone hoặc cập nhật pipeline repo và nạp trực tiếp vào sys.path ngay trong cùng cell
 PIPELINE_DIR = Path("/content/character-lora-colab-drawthings")
 if not PIPELINE_DIR.exists():
     subprocess.run(["git", "clone", "--depth", "1", REPO_URL, str(PIPELINE_DIR)], check=True)
 else:
     subprocess.run(["git", "-C", str(PIPELINE_DIR), "pull", "--ff-only"], check=False)
 
-subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "-e", str(PIPELINE_DIR)], check=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-deps", "-e", str(PIPELINE_DIR)], check=True)
+src_dir = str(PIPELINE_DIR / "src")
+if src_dir not in sys.path:
+    sys.path.insert(0, src_dir)
+importlib.invalidate_caches()
 
 from charlora.state import StateManager
 

@@ -517,9 +517,8 @@ def build_colab_setup_commands(sd_scripts_dir: str = "/content/sd-scripts") -> l
     """Return ordered, official-doc-verified setup commands for Google Colab (keeps Colab CUDA PyTorch)."""
     return [
         f"test -d {sd_scripts_dir} || git clone --depth 1 -b {FRAMEWORK_SPEC['branch']} {FRAMEWORK_SPEC['repo_url']} {sd_scripts_dir}",
-        f"pip install --quiet --no-deps -r {sd_scripts_dir}/requirements.txt || pip install --quiet -r {sd_scripts_dir}/requirements.txt",
-        "pip install --quiet accelerate>=0.33.0 diffusers>=0.31.0 transformers>=4.44.0 peft>=0.12.0 bitsandbytes>=0.43.0 safetensors>=0.4.3 toml einops timm imagehash opencv-python-headless",
-        "pip install --quiet insightface>=0.7.3 onnxruntime-gpu>=1.18.0 open-clip-torch>=2.26.1",
+        f"bash -lc 'cd {sd_scripts_dir} && pip install --quiet -r requirements.txt'",
+        "pip install --quiet peft timm imagehash insightface onnxruntime-gpu open-clip-torch",
     ]
 
 
