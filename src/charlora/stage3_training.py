@@ -503,6 +503,10 @@ def build_sd_scripts_command(
         cmd += ["--text_encoder_lr", str(config.text_encoder_lr)]
 
     if config.architecture == "sdxl":
+        if config.mixed_precision == "fp16" and config.train_batch_size <= 1:
+            # Colab Free T4 (12.7GB CPU RAM / 15GB VRAM): --full_fp16 halves UNet from 10.2GB->5.1GB,
+            # allowing --lowram to load directly onto GPU (~8.5GB peak) without hitting CPU SIGKILL.
+            cmd += ["--full_fp16", "--lowram"]
         if config.vae_path:
             cmd += ["--vae", config.vae_path]
         # madebyollin/sdxl-vae-fp16-fix is specifically engineered to run safely in fp16 without fp32 upcast

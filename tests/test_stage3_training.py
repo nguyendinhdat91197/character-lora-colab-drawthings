@@ -81,7 +81,8 @@ def test_confirmation_gate_blocks_unapproved_and_mutated_config(tmp_path: Path) 
     res = run_training(state_mgr=mgr, state=state, config=cfg, dataset_toml_path=toml_p, dry_run=True)
     assert res["dry_run"] is True
     assert any("sdxl_train_network.py" in tok for tok in res["command"])
-    assert "--lowram" not in res["command"]
+    assert "--full_fp16" in res["command"]
+    assert "--lowram" in res["command"]
     assert "--no_half_vae" not in res["command"]
     assert "--vae_batch_size" in res["command"]
     assert "--save_state" in res["command"]
