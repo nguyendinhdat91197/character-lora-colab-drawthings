@@ -193,8 +193,13 @@ def generate_checkpoint_samples(
             try:
                 pipe = StableDiffusionXLPipeline.from_single_file(base_model_path, **kwargs)
             except Exception:
+                fb_repo = (
+                    "SG161222/RealVisXL_V5.0"
+                    if "realvisxl" in base_model_path.lower()
+                    else "stabilityai/stable-diffusion-xl-base-1.0"
+                )
                 pipe = StableDiffusionXLPipeline.from_pretrained(
-                    "stabilityai/stable-diffusion-xl-base-1.0",
+                    fb_repo,
                     variant="fp16" if dtype == torch.float16 else None,
                     **kwargs,
                 )
