@@ -494,7 +494,7 @@ def build_sd_scripts_command(
     if config.sdpa:
         cmd.append("--sdpa")
     if config.cache_latents_to_disk:
-        cmd += ["--cache_latents", "--cache_latents_to_disk"]
+        cmd += ["--cache_latents", "--cache_latents_to_disk", "--vae_batch_size", "1"]
     if config.cache_text_encoder_outputs_to_disk and not config.train_text_encoder:
         cmd += ["--cache_text_encoder_outputs", "--cache_text_encoder_outputs_to_disk"]
         if config.architecture == "sdxl":
@@ -503,11 +503,11 @@ def build_sd_scripts_command(
         cmd += ["--text_encoder_lr", str(config.text_encoder_lr)]
 
     if config.architecture == "sdxl":
-        if config.train_batch_size <= 1:
-            cmd.append("--lowram")
         if config.vae_path:
             cmd += ["--vae", config.vae_path]
-        if config.no_half_vae:
+        # madebyollin/sdxl-vae-fp16-fix is specifically engineered to run safely in fp16 without fp32 upcast
+        using_fp16_fix_vae = bool(config.vae_path and "fp16-fix" in config.vae_path.lower())
+        if config.no_half_vae and not using_fp16_fix_vae:
             cmd.append("--no_half_vae")
         if config.min_snr_gamma is not None:
             cmd += ["--min_snr_gamma", str(config.min_snr_gamma)]
@@ -637,6 +637,10 @@ def run_training(
     monitor_thread = threading.Thread(target=_gpu_monitor, daemon=True)
     monitor_thread.start()
 
+    import os as _os
+    proc_env = _os.environ.copy()
+    proc_env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
     seen_steps = 0
     return_code = -1
     try:
@@ -646,6 +650,7 @@ def run_training(
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            env=proc_env,
         )
         assert proc.stdout is not None
         with metrics_path.open("a", encoding="utf-8") as mfh:
