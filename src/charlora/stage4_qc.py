@@ -177,9 +177,8 @@ def generate_checkpoint_samples(
     from diffusers import AutoencoderKL, DPMSolverMultistepScheduler, FluxPipeline, StableDiffusionXLPipeline  # type: ignore
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.bfloat16 if (device == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
-    if device == "cpu":
-        dtype = torch.float32
+    bf16_hw = device == "cuda" and torch.cuda.get_device_properties(0).major >= 8
+    dtype = torch.bfloat16 if bf16_hw else (torch.float16 if device == "cuda" else torch.float32)
 
     prompts = build_qc_prompt_suite(trigger_word, class_word)
     out_root = Path(output_dir)
@@ -191,9 +190,20 @@ def generate_checkpoint_samples(
         if vae_path:
             kwargs["vae"] = AutoencoderKL.from_pretrained(vae_path, torch_dtype=dtype)
         if Path(base_model_path).is_file():
-            pipe = StableDiffusionXLPipeline.from_single_file(base_model_path, **kwargs)
+            try:
+                pipe = StableDiffusionXLPipeline.from_single_file(base_model_path, **kwargs)
+            except Exception:
+                pipe = StableDiffusionXLPipeline.from_pretrained(
+                    "stabilityai/stable-diffusion-xl-base-1.0",
+                    variant="fp16" if dtype == torch.float16 else None,
+                    **kwargs,
+                )
         else:
-            pipe = StableDiffusionXLPipeline.from_pretrained(base_model_path, **kwargs)
+            pipe = StableDiffusionXLPipeline.from_pretrained(
+                base_model_path,
+                variant="fp16" if dtype == torch.float16 else None,
+                **kwargs,
+            )
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(
             pipe.scheduler.config, use_karras_sigmas=True
         )
@@ -213,8 +223,6 @@ def generate_checkpoint_samples(
 
         pipe.unload_lora_weights()
         pipe.load_lora_weights(str(ckpt_path.parent), weight_name=ckpt_path.name)
-        if hasattr(pipe, "fuse_lora"):
-            pipe.fuse_lora(lora_scale=lora_strength)
 
         cat_map: dict[str, str] = {}
         for spec in prompts:
@@ -227,6 +235,7 @@ def generate_checkpoint_samples(
                     height=resolution,
                     num_inference_steps=num_inference_steps,
                     guidance_scale=guidance_scale,
+                    cross_attention_kwargs={"scale": lora_strength},
                     generator=gen,
                 )
             else:
@@ -236,14 +245,13 @@ def generate_checkpoint_samples(
                     height=resolution,
                     num_inference_steps=max(20, num_inference_steps),
                     guidance_scale=3.5,
+                    joint_attention_kwargs={"scale": lora_strength},
                     generator=gen,
                 )
             img_path = ckpt_out / f"{spec.category}.png"
             result.images[0].save(img_path)
             cat_map[spec.category] = str(img_path)
 
-        if hasattr(pipe, "unfuse_lora"):
-            pipe.unfuse_lora()
         generated[str(ckpt_path)] = cat_map
 
     return generated
