@@ -156,11 +156,17 @@ class OpenCVFallbackFaceAnalyzer:
     """Lightweight CPU fallback using OpenCV Haar cascade when InsightFace isn't installed."""
 
     def __init__(self) -> None:
-        cascade_path = str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
-        self.cascade = cv2.CascadeClassifier(cascade_path)
-        self.backend_name = "opencv_haar_fallback"
+        self.cascade = None
+        try:
+            cascade_path = str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+            self.cascade = cv2.CascadeClassifier(cascade_path)
+            self.backend_name = "opencv_haar_fallback"
+        except Exception:
+            self.backend_name = "noop_face_fallback"
 
     def analyze(self, image_bgr: np.ndarray) -> FaceObservation:
+        if self.cascade is None:
+            return FaceObservation(face_count=0, backend=self.backend_name)
         gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
         faces = self.cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(48, 48))
         h, w = image_bgr.shape[:2]

@@ -254,6 +254,12 @@ def generate_checkpoint_samples(
 
         generated[str(ckpt_path)] = cat_map
 
+    import gc
+    del pipe
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
     return generated
 
 
