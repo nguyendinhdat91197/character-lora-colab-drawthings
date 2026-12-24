@@ -287,11 +287,13 @@ def write_kohya_dataset_toml(config: TrainingConfig, workspace_dir: str | Path) 
     cfg_dir.mkdir(parents=True, exist_ok=True)
     toml_path = cfg_dir / f"dataset_{config.architecture}.toml"
 
-    # keep_tokens preserves "<trigger_word> <class_word>" at the front when shuffling captions
+    # keep_tokens preserves "<trigger_word> <class_word>" at the front when shuffling captions.
+    # kohya-ss/sd-scripts forbids shuffle_caption=True when caching text encoder outputs.
+    te_cached = bool(config.cache_text_encoder_outputs_to_disk and not config.train_text_encoder)
     keep_tokens = len(f"{config.trigger_word} {config.class_word}".split())
     payload = {
         "general": {
-            "shuffle_caption": True,
+            "shuffle_caption": not te_cached,
             "caption_extension": ".txt",
             "keep_tokens": keep_tokens,
             "enable_bucket": True,
@@ -501,6 +503,8 @@ def build_sd_scripts_command(
         cmd += ["--text_encoder_lr", str(config.text_encoder_lr)]
 
     if config.architecture == "sdxl":
+        if config.train_batch_size <= 1:
+            cmd.append("--lowram")
         if config.vae_path:
             cmd += ["--vae", config.vae_path]
         if config.no_half_vae:

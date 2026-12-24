@@ -76,10 +76,13 @@ def test_confirmation_gate_blocks_unapproved_and_mutated_config(tmp_path: Path) 
     # Confirming unlocks dry-run command generation
     approved_hash = confirm_training_config(mgr, state, cfg, user_confirmed=True)
     assert state.approved_config_hash == approved_hash
+    toml_txt = toml_p.read_text(encoding="utf-8")
+    assert "shuffle_caption = false" in toml_txt
     res = run_training(state_mgr=mgr, state=state, config=cfg, dataset_toml_path=toml_p, dry_run=True)
     assert res["dry_run"] is True
     assert any("sdxl_train_network.py" in tok for tok in res["command"])
     assert "--no_half_vae" in res["command"]
+    assert "--lowram" in res["command"]
     assert "--save_state" in res["command"]
 
     # Mutating config after approval must re-trigger block!
