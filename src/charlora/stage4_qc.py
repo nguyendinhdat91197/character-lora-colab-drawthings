@@ -218,8 +218,12 @@ def generate_checkpoint_samples(
         )
         if device == "cuda":
             pipe.to("cuda")
-            pipe.enable_vae_slicing()
-            pipe.enable_attention_slicing()
+            if hasattr(pipe, "enable_vae_slicing"):
+                pipe.enable_vae_slicing()
+            elif hasattr(getattr(pipe, "vae", None), "enable_slicing"):
+                pipe.vae.enable_slicing()
+            if hasattr(pipe, "enable_attention_slicing"):
+                pipe.enable_attention_slicing()
         else:
             pipe.enable_model_cpu_offload()
     elif arch == "flux":
