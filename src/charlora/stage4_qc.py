@@ -186,33 +186,42 @@ def generate_checkpoint_samples(
 
     arch = architecture.lower()
     if arch == "sdxl":
-        kwargs: dict[str, Any] = {"torch_dtype": dtype, "use_safetensors": True}
+        kwargs: dict[str, Any] = {
+            "torch_dtype": dtype,
+            "use_safetensors": True,
+            "low_cpu_mem_usage": True,
+        }
         if vae_path:
             kwargs["vae"] = AutoencoderKL.from_pretrained(vae_path, torch_dtype=dtype)
-        if Path(base_model_path).is_file():
-            try:
-                pipe = StableDiffusionXLPipeline.from_single_file(base_model_path, **kwargs)
-            except Exception:
-                fb_repo = (
-                    "SG161222/RealVisXL_V5.0"
-                    if "realvisxl" in base_model_path.lower()
-                    else "stabilityai/stable-diffusion-xl-base-1.0"
-                )
-                pipe = StableDiffusionXLPipeline.from_pretrained(
-                    fb_repo,
-                    variant="fp16" if dtype == torch.float16 else None,
-                    **kwargs,
-                )
-        else:
+        # Prefer diffusers repo with low_cpu_mem_usage=True to avoid from_single_file 12GB CPU RAM spikes on Colab Free
+        if "realvisxl" in base_model_path.lower():
             pipe = StableDiffusionXLPipeline.from_pretrained(
-                base_model_path,
+                "SG161222/RealVisXL_V5.0",
+                variant="fp16" if dtype == torch.float16 else None,
+                **kwargs,
+            )
+        elif Path(base_model_path).is_file() and "sd_xl_base_1.0" not in base_model_path.lower():
+            pipe = StableDiffusionXLPipeline.from_single_file(base_model_path, **kwargs)
+        else:
+            repo_id = (
+                "stabilityai/stable-diffusion-xl-base-1.0"
+                if Path(base_model_path).is_file()
+                else base_model_path
+            )
+            pipe = StableDiffusionXLPipeline.from_pretrained(
+                repo_id,
                 variant="fp16" if dtype == torch.float16 else None,
                 **kwargs,
             )
         pipe.scheduler = DPMSolverMultistepScheduler.from_config(
             pipe.scheduler.config, use_karras_sigmas=True
         )
-        pipe.enable_model_cpu_offload()
+        if device == "cuda":
+            pipe.to("cuda")
+            pipe.enable_vae_slicing()
+            pipe.enable_attention_slicing()
+        else:
+            pipe.enable_model_cpu_offload()
     elif arch == "flux":
         pipe = FluxPipeline.from_pretrained(base_model_path, torch_dtype=dtype)
         pipe.enable_model_cpu_offload()
@@ -226,11 +235,21 @@ def generate_checkpoint_samples(
         ckpt_out = out_root / ckpt_key
         ckpt_out.mkdir(parents=True, exist_ok=True)
 
+        # Resume cleanly if all 6 images for this checkpoint already exist
+        existing_all = {spec.category: str(ckpt_out / f"{spec.category}.png") for spec in prompts}
+        if all(Path(p).exists() and Path(p).stat().st_size > 10_000 for p in existing_all.values()):
+            generated[str(ckpt_path)] = existing_all
+            continue
+
         pipe.unload_lora_weights()
         pipe.load_lora_weights(str(ckpt_path.parent), weight_name=ckpt_path.name)
 
         cat_map: dict[str, str] = {}
         for spec in prompts:
+            img_path = ckpt_out / f"{spec.category}.png"
+            if img_path.exists() and img_path.stat().st_size > 10_000:
+                cat_map[spec.category] = str(img_path)
+                continue
             gen = torch.Generator(device="cpu").manual_seed(spec.seed)
             if arch == "sdxl":
                 result = pipe(
@@ -253,7 +272,6 @@ def generate_checkpoint_samples(
                     joint_attention_kwargs={"scale": lora_strength},
                     generator=gen,
                 )
-            img_path = ckpt_out / f"{spec.category}.png"
             result.images[0].save(img_path)
             cat_map[spec.category] = str(img_path)
 
