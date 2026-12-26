@@ -136,7 +136,13 @@ def cmd_push_kernel(
     from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest
     from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
 
-    nb_text = notebook_path.read_text(encoding="utf-8")
+    nb_data = json.loads(notebook_path.read_text(encoding="utf-8"))
+    for cell in nb_data.get("cells", []):
+        if cell.get("cell_type") == "code" and "outputs" in cell:
+            cell["outputs"] = []
+        if isinstance(cell.get("source"), list):
+            cell["source"] = "".join(cell["source"])
+    nb_text = json.dumps(nb_data)
     req = ApiSaveKernelRequest()
     req.slug = f"{owner}/{slug}"
     req.new_title = title
